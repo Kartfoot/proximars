@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mon NAS</title>
+<style>
+:root{--bg:#eef2f5;--sf:#fff;--fg:#14212b;--mut:#5d6b76;--bd:#d5dde3;--ac:#0b7a75;--acfg:#fff;--dg:#b42318;--hv:#e6eef2}
+@media(prefers-color-scheme:dark){:root{--bg:#0e151a;--sf:#17212a;--fg:#e4ebf0;--mut:#8fa0ac;--bd:#2c3a45;--ac:#35b3ab;--acfg:#06201e;--dg:#ff7b6e;--hv:#202d37}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.hide{display:none!important}
+.ro .adm{display:none!important}
+#shell{display:grid;grid-template-columns:230px 1fr;min-height:100vh}
+@media(max-width:760px){#shell{grid-template-columns:1fr}}
+aside{background:var(--sf);border-right:1px solid var(--bd);padding:18px 16px}
+h1{font-size:20px;margin:0}
+.mut{color:var(--mut);font-size:13px}
+.meter{height:8px;background:var(--hv);border-radius:4px;overflow:hidden;margin:14px 0 4px}
+.meter i{display:block;height:100%;width:0;background:var(--ac)}
+main{padding:18px 16px;min-width:0}
+input[type=text],input[type=password]{width:100%;padding:8px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+button{font:inherit;padding:6px 11px;border-radius:6px;border:1px solid var(--bd);background:var(--sf);color:var(--fg);cursor:pointer}
+button:hover{background:var(--hv)}
+button.p{background:var(--ac);color:var(--acfg);border-color:var(--ac)}
+button.d{color:var(--dg)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin-bottom:10px}
+.crumbs button{border:0;background:none;padding:2px 5px;color:var(--ac);font-weight:600}
+.crumbs span{color:var(--mut)}
+#q{max-width:320px}
+#msg{min-height:22px;font-size:14px;color:var(--mut);margin-bottom:6px}
+#msg.err{color:var(--dg)}
+#list{background:var(--sf);border:1px solid var(--bd);border-radius:8px;overflow:hidden}
+#list.on{outline:2px dashed var(--ac)}
+.row{display:grid;grid-template-columns:22px 26px 1fr auto;gap:8px;align-items:center;padding:7px 12px;border-top:1px solid var(--bd)}
+.row:first-child{border-top:0}
+.row.hd{color:var(--mut);font-size:13px}
+.row.on{background:var(--hv)}
+.nm{border:0;background:none;padding:0;text-align:left;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.nm:hover{color:var(--ac);background:none}
+.z{color:var(--mut);font-size:13px;white-space:nowrap}
+.empty{padding:28px;text-align:center;color:var(--mut)}
+dialog{border:1px solid var(--bd);border-radius:8px;background:var(--sf);color:var(--fg);max-width:92vw;padding:12px}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+.ph{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.ph b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pvb img,#pvb video{max-width:100%;max-height:72vh;display:block}
+#pvb iframe{width:80vw;height:72vh;border:0}
+#pvb pre{max-height:72vh;max-width:80vw;overflow:auto;white-space:pre-wrap;margin:0;font-size:13px}
+</style>
+</head>
+<body>
+<div id="shell">
+<aside>
+  <h1>Mon NAS</h1>
+  <div class="mut" id="repoName">Non connecté</div>
+  <div class="meter"><i id="bar"></i></div>
+  <div class="mut" id="usage"></div>
+  <p><button id="st">Paramètres</button></p>
+  <section id="cfg">
+    <label for="repo">Dépôt (compte/nom)</label><input type="text" id="repo" placeholder="moncompte/mon-projet">
+    <label for="branch">Branche</label><input type="text" id="branch" placeholder="main">
+    <label for="token">Token GitHub (facultatif : pour modifier les fichiers)</label><input type="password" id="token" placeholder="github_pat_…" autocomplete="off">
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="remember"> Mémoriser sur cet appareil</label>
+    <p><button class="p" id="connect">Ouvrir</button></p>
+    <div class="mut">Sans token : lecture seule. Le token n’est envoyé qu’à api.github.com.</div>
+  </section>
+</aside>
+
+<main id="app" class="hide">
+  <div class="crumbs" id="crumbs"></div>
+  <div class="tools">
+    <button class="p adm" id="upb">Envoyer des fichiers</button>
+    <button class="adm" id="upd">Envoyer un dossier</button>
+    <button class="adm" id="mk">Nouveau dossier</button>
+    <button id="rf">Actualiser</button>
+    <input type="text" id="q" placeholder="Rechercher dans tout le stockage…" aria-label="Rechercher">
+    <input type="file" id="file" multiple class="hide">
+    <input type="file" id="fdir" webkitdirectory multiple class="hide">
+  </div>
+  <div class="tools hide" id="selbar">
+    <b id="selN"></b>
+    <button id="dl">Télécharger</button>
+    <button class="adm hide" id="rn">Renommer</button>
+    <button class="adm" id="mv">Déplacer</button>
+    <button class="adm d" id="rm">Supprimer</button>
+    <button id="nosel">Désélectionner</button>
+  </div>
+  <div id="msg" role="status"></div>
+  <div id="list"></div>
+</main>
+</div>
+
+<dialog id="pv"><div class="ph"><b id="pvt"></b><button id="pvd">Télécharger</button><button id="pvc">Fermer</button></div><div id="pvb"></div></dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const API = 'https://api.github.com/repos/';
+const el = (t, p = {}, ...k) => { const e = document.createElement(t); Object.assign(e, p); e.append(...k); return e; };
+const enc = p => p.split('/').map(encodeURIComponent).join('/');
+const fmt = n => n < 1024 ? n + ' o' : n < 1048576 ? (n / 1024).toFixed(1) + ' Ko' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' Mo' : (n / 1073741824).toFixed(2) + ' Go';
+const base = p => p.slice(p.lastIndexOf('/') + 1);
+const dir = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/') + 1) : '';
+const byName = (a, b) => a.name.localeCompare(b.name);
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', pdf: 'application/pdf' };
+const TXT = 'txt md json csv js css html py log xml yml yaml ini sh'.split(' ');
+const ext = n => n.includes('.') ? n.split('.').pop().toLowerCase() : '';
+
+let cfg = {}, path = '', ro = true, auto = false, tree = [], sel = new Set(), q = '';
+try { cfg = JSON.parse(localStorage.getItem('nas') || '{}'); } catch (e) {}
+if (!cfg.repo && /\.github\.io$/.test(location.hostname)) {
+  const o = location.hostname.split('.')[0];
+  cfg.repo = o + '/' + (location.pathname.split('/')[1] || o + '.github.io'); auto = true;
+}
+cfg.branch = cfg.branch || 'main';
+$('#repo').value = cfg.repo || ''; $('#branch').value = cfg.branch; $('#token').value = cfg.token || ''; $('#remember').checked = !!cfg.token;
+
+const say = (t, err) => { const m = $('#msg'); m.textContent = t; m.className = err ? 'err' : ''; };
+const hdr = x => { const h = { Accept: 'application/vnd.github+json' }; if (cfg.token) h.Authorization = 'Bearer ' + cfg.token; return Object.assign(h, x || {}); };
+
+async function gh(p, opt = {}) {
+  const r = await fetch(API + cfg.repo + p, { ...opt, headers: hdr(opt.headers) });
+  if (r.status === 404 && !opt.method) return null;
+  if (!r.ok) {
+    let m = 'Erreur ' + r.status; try { m = (await r.json()).message; } catch (e) {}
+    throw new Error(r.status === 401 ? 'Token invalide ou expiré.' : r.status === 403 && !cfg.token ? 'Limite de requêtes GitHub atteinte, réessayez plus tard.' : m);
+  }
+  return r.status === 204 ? {} : r.json();
+}
+async function raw(p) {
+  const r = await fetch(API + cfg.repo + '/contents/' + enc(p) + '?ref=' + encodeURIComponent(cfg.branch), { headers: hdr({ Accept: 'application/vnd.github.raw+json' }) });
+  if (!r.ok) throw new Error('Téléchargement impossible (' + r.status + ').');
+  return r.blob();
+}
+const save = (blob, name) => { const a = el('a', { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 8000); };
+
+/* ---------- connexion ---------- */
+$('#connect').onclick = () => {
+  cfg = { repo: $('#repo').value.trim(), branch: $('#branch').value.trim() || 'main', token: $('#token').value.trim() };
+  if (!/^[^/\s]+\/[^/\s]+$/.test(cfg.repo)) return alert('Renseignez le dépôt sous la forme compte/nom.');
+  try { $('#remember').checked ? localStorage.setItem('nas', JSON.stringify(cfg)) : localStorage.removeItem('nas'); } catch (e) {}
+  start();
+};
+$('#st').onclick = () => $('#cfg').classList.toggle('hide');
+function start() {
+  ro = !cfg.token; path = ''; q = ''; sel.clear();
+  document.body.classList.toggle('ro', ro);
+  $('#repoName').textContent = cfg.repo;
+  $('#cfg').classList.add('hide'); $('#app').classList.remove('hide');
+  refresh();
+}
+if (cfg.repo && (cfg.token || auto)) start();
+
+/* ---------- données ---------- */
+async function refresh() {
+  say('Chargement…');
+  try {
+    const d = await gh('/git/trees/' + enc(cfg.branch) + '?recursive=1');
+    tree = d ? d.tree.filter(x => x.type === 'blob') : [];
+    render();
+    say(d ? (d.truncated ? 'Attention : dépôt très volumineux, liste incomplète.' : '') : 'Dépôt ou branche introuvable (ou privé : ajoutez un token).', !d);
+  } catch (e) {
+    tree = []; render();
+    say(/empty/i.test(e.message) ? 'Dépôt vide : envoyez un premier fichier.' : e.message, !/empty/i.test(e.message));
+  }
+}
+const blobsOf = p => tree.filter(b => b.path === p || b.path.startsWith(p + '/'));
+
+function entries() {
+  if (q) return tree.filter(b => b.path.toLowerCase().includes(q) && base(b.path) !== '.gitkeep' && b.path !== 'index.html')
+    .sort((a, b) => a.path.localeCompare(b.path)).map(b => ({ name: base(b.path), path: b.path, type: 'file', size: b.size }));
+  const pre = path ? path + '/' : '', dirs = {}, files = [];
+  for (const b of tree) {
+    if (!b.path.startsWith(pre)) continue;
+    const rest = b.path.slice(pre.length), i = rest.indexOf('/');
+    if (i < 0) { if (rest !== '.gitkeep' && !(path === '' && rest === 'index.html')) files.push({ name: rest, path: b.path, type: 'file', size: b.size }); }
+    else {
+      const n = rest.slice(0, i), d = dirs[n] || (dirs[n] = { name: n, path: pre + n, type: 'dir', size: 0, count: 0 });
+      if (rest.slice(i + 1) !== '.gitkeep') { d.size += b.size; d.count++; }
+    }
+  }
+  return [...Object.values(dirs).sort(byName), ...files.sort(byName)];
+}
+const icon = e => e.type === 'dir' ? '📁' : ({ image: '🖼️', video: '🎞️', audio: '🎵' }[(MIME[ext(e.name)] || '').split('/')[0]] || (ext(e.name) === 'pdf' ? '📕' : ext(e.name) === 'zip' ? '🗜️' : '📄'));
+
+function render() {
+  const c = $('#crumbs'); c.replaceChildren();
+  const go = (l, p) => c.append(el('button', { textContent: l, onclick: () => { path = p; sel.clear(); q = ''; $('#q').value = ''; render(); } }));
+  go('🏠 ' + cfg.repo.split('/')[1], '');
+  const parts = path ? path.split('/') : [];
+  parts.forEach((x, i) => { c.append(el('span', { textContent: '/' })); go(x, parts.slice(0, i + 1).join('/')); });
+
+  const es = entries(), L = $('#list'); L.replaceChildren();
+  const tot = tree.reduce((s, b) => s + b.size, 0);
+  $('#bar').style.width = Math.min(100, tot / 1073741824 * 100) + '%';
+  $('#usage').textContent = fmt(tot) + ' utilisés (~1 Go conseillé par dépôt)';
+
+  if (!es.length) L.append(el('div', { className: 'empty', textContent: q ? 'Aucun résultat.' : ro ? 'Dossier vide.' : 'Dossier vide. Glissez des fichiers ici.' }));
+  else {
+    L.append(el('div', { className: 'row hd' },
+      el('input', { type: 'checkbox', checked: es.every(e => sel.has(e.path)), onchange: ev => { es.forEach(e => ev.target.checked ? sel.add(e.path) : sel.delete(e.path)); render(); } }),
+      el('span'), el('span', { textContent: q ? 'Résultats' : 'Nom' }), el('span', { className: 'z', textContent: 'Taille' })));
+    for (const e of es) L.append(el('div', { className: 'row' + (sel.has(e.path) ? ' on' : '') },
+      el('input', { type: 'checkbox', checked: sel.has(e.path), onchange: ev => { ev.target.checked ? sel.add(e.path) : sel.delete(e.path); render(); } }),
+      el('span', { textContent: icon(e) }),
+      el('button', { className: 'nm', title: e.path, textContent: q ? e.path : e.name, onclick: () => e.type === 'dir' ? (path = e.path, sel.clear(), render()) : preview(e) }),
+      el('span', { className: 'z', textContent: e.type === 'dir' ? e.count + ' élément(s) · ' + fmt(e.size) : fmt(e.size) })));
+  }
+  $('#selbar').classList.toggle('hide', !sel.size);
+  $('#selN').textContent = sel.size + ' sélectionné(s)';
+  $('#rn').classList.toggle('hide', sel.size !== 1);
+}
+$('#q').oninput = e => { q = e.target.value.trim().toLowerCase(); sel.clear(); render(); };
+$('#rf').onclick = refresh;
+$('#nosel').onclick = () => { sel.clear(); render(); };
+
+/* ---------- aperçu et téléchargement ---------- */
+async function preview(e) {
+  const x = ext(e.name), kind = (MIME[x] || '').split('/')[0], b = $('#pvb'); b.replaceChildren();
+  $('#pvt').textContent = e.name; $('#pvd').onclick = () => raw(e.path).then(bl => save(bl, e.name)).catch(er => say(er.message, 1));
+  try {
+    say('Ouverture…');
+    if (TXT.includes(x) && e.size < 300000) b.append(el('pre', { textContent: await (await raw(e.path)).text() }));
+    else if (MIME[x]) {
+      const u = URL.createObjectURL(new Blob([await raw(e.path)], { type: MIME[x] }));
+      b.append(kind === 'image' ? el('img', { src: u }) : kind === 'video' ? el('video', { src: u, controls: true }) : kind === 'audio' ? el('audio', { src: u, controls: true }) : el('iframe', { src: u }));
+    } else { say(''); return save(await raw(e.path), e.name); }
+    say(''); $('#pv').showModal();
+  } catch (er) { say(er.message, 1); }
+}
+$('#pvc').onclick = () => $('#pv').close();
+$('#pv').onclose = () => $('#pvb').replaceChildren();
+
+$('#dl').onclick = async () => {
+  try {
+    const ps = [...sel], bl = ps.flatMap(blobsOf).filter(b => base(b.path) !== '.gitkeep');
+    if (!bl.length) return say('Rien à télécharger.', 1);
+    if (bl.length === 1 && ps.length === 1 && bl[0].path === ps[0]) { say('Téléchargement…'); save(await raw(ps[0]), base(ps[0])); return say(''); }
+    if (!window.JSZip) return say('Téléchargement groupé indisponible (bibliothèque ZIP non chargée).', 1);
+    const z = new JSZip(), pre = path ? path + '/' : ''; let i = 0;
+    for (const b of bl) { say('Préparation du ZIP ' + (++i) + '/' + bl.length + '…'); z.file(b.path.startsWith(pre) ? b.path.slice(pre.length) : b.path, await raw(b.path)); }
+    save(await z.generateAsync({ type: 'blob' }), 'telechargement.zip'); say('ZIP prêt.');
+  } catch (e) { say(e.message, 1); }
+};
+
+/* ---------- modifications ---------- */
+const b64 = f => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = () => ko(new Error('Lecture impossible : ' + f.name)); r.readAsDataURL(f); });
+
+async function up(files) {
+  if (ro || !files.length) return;
+  let n = 0;
+  for (const f of files) {
+    const p = (path ? path + '/' : '') + (f.webkitRelativePath || f.name);
+    say('Envoi ' + (n + 1) + '/' + files.length + ' : ' + f.name + '…');
+    try {
+      const old = tree.find(b => b.path === p);
+      const body = { message: (old ? 'Met à jour ' : 'Ajoute ') + p, content: await b64(f), branch: cfg.branch };
+      if (old) body.sha = old.sha;
+      await gh('/contents/' + enc(p), { method: 'PUT', body: JSON.stringify(body) });
+      n++;
+    } catch (e) { await refresh(); return say('Échec pour ' + f.name + ' : ' + e.message, 1); }
+  }
+  await refresh(); say(n + ' fichier(s) envoyé(s).');
+}
+$('#upb').onclick = () => $('#file').click();
+$('#upd').onclick = () => $('#fdir').click();
+$('#file').onchange = e => { up([...e.target.files]); e.target.value = ''; };
+$('#fdir').onchange = e => { up([...e.target.files]); e.target.value = ''; };
+const L = $('#list');
+['dragenter', 'dragover'].forEach(t => L.addEventListener(t, e => { e.preventDefault(); if (!ro) L.classList.add('on'); }));
+['dragleave', 'drop'].forEach(t => L.addEventListener(t, e => { e.preventDefault(); L.classList.remove('on'); }));
+L.addEventListener('drop', e => up([...e.dataTransfer.files].filter(f => f.size || f.type)));
+
+$('#mk').onclick = async () => {
+  const n = (prompt('Nom du nouveau dossier :') || '').trim().replace(/^\/+|\/+$/g, '');
+  if (!n) return;
+  try {
+    await gh('/contents/' + enc((path ? path + '/' : '') + n + '/.gitkeep'), { method: 'PUT', body: JSON.stringify({ message: 'Crée le dossier ' + n, content: '', branch: cfg.branch }) });
+    await refresh();
+  } catch (e) { say(e.message, 1); }
+};
+
+async function commit(changes, msg) {
+  const br = enc(cfg.branch);
+  const ref = await gh('/git/ref/heads/' + br); if (!ref) throw new Error('Branche introuvable.');
+  const cm = await gh('/git/commits/' + ref.object.sha);
+  const t = await gh('/git/trees', { method: 'POST', body: JSON.stringify({ base_tree: cm.tree.sha, tree: changes }) });
+  const nc = await gh('/git/commits', { method: 'POST', body: JSON.stringify({ message: msg, tree: t.sha, parents: [ref.object.sha] }) });
+  await gh('/git/refs/heads/' + br, { method: 'PATCH', body: JSON.stringify({ sha: nc.sha }) });
+}
+async function run(fn, ok) {
+  try { say('En cours…'); await fn(); sel.clear(); await refresh(); say(ok); } catch (e) { say(e.message, 1); }
+}
+
+$('#rm').onclick = () => {
+  const ps = [...sel], bl = ps.flatMap(blobsOf);
+  if (!confirm('Supprimer définitivement ' + ps.length + ' élément(s) (' + bl.length + ' fichier(s)) ?')) return;
+  run(() => commit(bl.map(b => ({ path: b.path, mode: '100644', type: 'blob', sha: null })), 'Supprime ' + ps.length + ' élément(s)'), 'Suppression terminée.');
+};
+
+function relocate(roots, target, msg, ok) {
+  const ch = [];
+  for (const r of roots) {
+    const nr = target(r);
+    if (nr === r) continue;
+    if (nr.startsWith(r + '/')) return say('Impossible de déplacer un dossier dans lui-même.', 1);
+    for (const b of blobsOf(r)) {
+      ch.push({ path: nr + b.path.slice(r.length), mode: b.mode || '100644', type: 'blob', sha: b.sha });
+      ch.push({ path: b.path, mode: '100644', type: 'blob', sha: null });
+    }
+  }
+  if (!ch.length) return;
+  run(() => commit(ch, msg), ok);
+}
+$('#rn').onclick = () => {
+  const old = [...sel][0], cur = base(old);
+  const n = (prompt('Nouveau nom :', cur) || '').trim().replace(/\//g, '');
+  if (n && n !== cur) relocate([old], r => dir(r) + n, 'Renomme ' + old + ' en ' + n, 'Renommé.');
+};
+$('#mv').onclick = () => {
+  const d = prompt('Déplacer vers quel dossier ? (vide = racine)', path);
+  if (d === null) return;
+  const t = d.trim().replace(/^\/+|\/+$/g, '');
+  relocate([...sel], r => (t ? t + '/' : '') + base(r), 'Déplace des éléments vers /' + t, 'Déplacement terminé.');
+};
+</script>
+</body>
+</html>
